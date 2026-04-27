@@ -89,8 +89,6 @@ except ImportError:
         randbits = random.SystemRandom().getrandbits
     else:
 
-        def randbits(k: int) -> int:
-            return random.Random().getrandbits(k)  # noqa: S311
 
 
 try:
@@ -280,7 +278,7 @@ class ConcurrentRotatingFileHandler(BaseRotatingHandler):
         # In-process thread serialisation.  flock() is per-open-file-description
         # and does NOT serialise threads that share the same FD.  The RLock here
         # fills that gap and makes emit() safe to call directly from concurrent
-        # threads (the standard Logger→Handler.handle() path also uses an RLock
+        # threads (the standard Loggerâ†’Handler.handle() path also uses an RLock
         # from logging.Handler, but we can't rely on that always being held).
         # RLock (rather than Lock) lets the same thread re-enter _do_lock() via
         # recursive logging without deadlocking.
@@ -308,19 +306,8 @@ class ConcurrentRotatingFileHandler(BaseRotatingHandler):
         :param lock_file_directory: name of the directory for alternative living space of lock files
         :return: the path to the lock file.
         """
-        lock_path, lock_name = self.baseLockFilename(self.baseFilename)
-        if lock_file_directory:
-            self.__create_lock_directory__(lock_file_directory)
-            return os.path.join(lock_file_directory, lock_name)
-        return os.path.join(lock_path, lock_name)
+        pass
 
-    @staticmethod
-    def baseLockFilename(baseFilename: str) -> Tuple[str, str]:
-        lock_file = baseFilename[:-4] if baseFilename.endswith(".log") else baseFilename
-        lock_file += ".lock"
-        lock_path, lock_name = os.path.split(lock_file)
-        # hide the file on Unix and generally from file completion
-        return lock_path, ".__" + lock_name
 
     @staticmethod
     def __create_lock_directory__(lock_file_directory: str) -> None:
@@ -332,55 +319,8 @@ class ConcurrentRotatingFileHandler(BaseRotatingHandler):
                     # If directory already exists, then we're done. Everything else is fishy...
                     raise
 
-    def _open_lockfile(self) -> None:
-        if self.stream_lock and not self.stream_lock.closed:
-            self._console_log("Lockfile already open in this process")
-            return
-        lock_file = self.lockFilename
-        # self._console_log(
-        #     f"concurrent-log-handler {hash(self)} opening {lock_file}",
-        #     stack=False,
-        # )
 
-        # Pre-create the lockfile with correct perms so cross-user openers
-        # never see it with umask-derived (too restrictive) perms. No-op
-        # when no chmod/owner is configured or the file already exists.
-        self._atomic_create_with_perms(lock_file)
 
-        with self._alter_umask():
-            self.stream_lock = self.atomic_open(lock_file)
-
-        self._do_chown_and_chmod(lock_file)
-
-    def atomic_open(self, file_path: str) -> TextIOWrapper:
-        # During shutdown, even our stored references might be None
-        if _open is None:
-            raise RuntimeError("Cannot open file during Python shutdown")
-
-        try:
-            # Attempt to open the file in "r+" mode
-            file = _open(file_path, "r+", encoding=self.encoding, newline=self.newline)
-        except FileNotFoundError as e:
-            # If the file doesn't exist, create it atomically and open in "r+" mode
-            if _os_open is None:
-                self._console_log(  # type: ignore[unreachable]
-                    "Cannot create file during Python shutdown", stack=True
-                )
-                raise RuntimeError("Cannot create file during Python shutdown") from e
-            try:
-                fd = _os_open(file_path, os.O_CREAT | os.O_EXCL | os.O_RDWR)
-                file = _open(fd, "r+", encoding=self.encoding, newline=self.newline)
-            except FileExistsError:
-                # If the file was created between the first check and our attempt to create it, open it in "r+" mode
-                file = _open(
-                    file_path, "r+", encoding=self.encoding, newline=self.newline
-                )
-        return file
-
-    def _open(self, mode: None = None) -> None:  # type: ignore[override]  # noqa: ARG002
-        # Normally we don't hold the stream open. Only do_open does that
-        # which is called from do_write().
-        return None
 
     def do_open(self, mode: Optional[str] = None) -> TextIOWrapper:
         """
@@ -389,70 +329,17 @@ class ConcurrentRotatingFileHandler(BaseRotatingHandler):
 
         Note:  Copied from stdlib.  Added option to override 'mode'
         """
-        if mode is None:
-            mode = self.mode
-
-        # During shutdown, even our stored references might be None
-        if _open is None:
-            raise RuntimeError("Cannot open file during Python shutdown")
-
-        # Pre-create the log file with correct perms so cross-user openers
-        # never see it with umask-derived (too restrictive) perms. No-op
-        # when no chmod/owner is configured or the file already exists.
-        self._atomic_create_with_perms(self.baseFilename)
-
-        with self._alter_umask():
-            stream = _open(
-                self.baseFilename,
-                mode=mode,
-                encoding=self.encoding,
-                newline=self.newline,
-            )
-        if TYPE_CHECKING:
-            assert isinstance(stream, TextIOWrapper)
-
-        self._do_chown_and_chmod(self.baseFilename)
-
-        return stream
+        pass
 
     @contextmanager
     def _alter_umask(self) -> Generator:
         """Temporarily alter umask to custom setting, if applicable"""
-        if self.umask is None:
-            yield  # nothing to do
-        else:
-            prev_umask = os.umask(self.umask)
-            try:
-                yield
-            finally:
-                os.umask(prev_umask)
+        pass
 
     def _close(self) -> None:
         """Close file stream. The stream will be reopened as needed."""
-        if self.stream:
-            try:
-                if not self.stream.closed:
-                    self.stream.flush()
-                    self.stream.close()
-            except Exception as e:
-                if self._debug:
-                    self._console_log(f"Exception during _close: {e}", stack=False)
-            finally:
-                # noinspection PyTypeChecker
-                self.stream = None
+        pass
 
-    def _console_log(self, msg: str, stack: bool = False) -> None:
-        if not self._debug:
-            return
-        import threading
-
-        tid = threading.current_thread().name
-        pid = os.getpid()
-        stack_str = ""
-        if stack:
-            stack_str = ":\n" + "".join(traceback.format_stack())
-        asctime = time.asctime()
-        print(f"[{tid} {pid} {asctime}] {msg}{stack_str}")
 
     def emit(self, record: logging.LogRecord) -> None:
         """Emit a record.
@@ -461,341 +348,36 @@ class ConcurrentRotatingFileHandler(BaseRotatingHandler):
         This also does the formatting *before* locks are obtained, in case the format itself does
         logging calls from within. Rollover also occurs while the lock is held.
         """
-        try:
-            msg = self.format(record)
-            try:
-                self._do_lock()
-
-                # Perform stale handle check if we are keeping the file open on POSIX
-                self._check_stream()
-
-                try:
-                    if self.shouldRollover(record):
-                        self.doRollover()
-                except Exception as e:
-                    self._console_log(
-                        f"Unable to do rollover: {e}\n{traceback.format_exc()}"
-                    )
-                    # Continue on anyway
-
-                self.do_write(msg)
-
-            finally:
-                self._do_unlock()
-        except (KeyboardInterrupt, SystemExit):
-            raise
-        except Exception:
-            self.handleError(record)
+        pass
 
     def _check_stream(self) -> None:
         """
         Check that the stream is still valid on POSIX if keep_file_open is active.
         If stale (inode/device changed), close it to force reopen in do_write.
         """
-        # Only run if we are *actually* keeping the log stream open AND on POSIX
-        if (
-            self._actual_keep_log_stream_open
-            and self.is_posix
-            and self.stream
-            and not self.stream.closed
-        ):
-            try:
-                # Get stats for the file path we expect to be writing to
-                sbuf = os.stat(self.baseFilename)
-                # Get stats for the currently open file descriptor
-                fbuf = os.fstat(self.stream.fileno())
-
-                if sbuf.st_ino != fbuf.st_ino or sbuf.st_dev != fbuf.st_dev:
-                    # The file has changed (e.g., rotated by another process, original deleted)
-                    if self._debug:
-                        self._console_log(
-                            f"Detected stale file handle for {self.baseFilename}. Reopening.",
-                            stack=False,
-                        )
-                    self.stream.close()
-                    # Force reopen in do_write
-                    # noinspection PyTypeChecker
-                    self.stream = None
-            except OSError as e:
-                # Could happen if baseFilename was deleted and not yet recreated,
-                # or self.stream.fileno() is bad.
-                if self._debug:
-                    self._console_log(
-                        f"Error during stale handle check for {self.baseFilename}: {e}. Reopening.",
-                        stack=False,
-                    )
-                # Ensure close if error occurred
-                if self.stream and not self.stream.closed:
-                    with suppress(OSError):
-                        # Already bad
-                        self.stream.close()
-                # Force reopen
-                # noinspection PyTypeChecker
-                self.stream = None
+        pass
 
     def flush(self) -> None:
         """Flush the stream if it exists."""
-        if self.stream and not self.stream.closed:
-            self.stream.flush()
+        pass
 
     def do_write(self, msg: str) -> None:
         """Handling writing an individual record; we do a fresh open every time
         if not keeping the file open, otherwise reuse the existing stream.
         This assumes emit() has already locked the file."""
+        pass
 
-        # Open the stream if it's not already open
-        if self.stream is None or self.stream.closed:
-            self.stream = self.do_open()
 
-        stream = self.stream
-        msg = msg + self.terminator
-
-        try:
-            stream.write(msg)
-        except UnicodeError:
-            # Try to emit in a form acceptable to the output encoding
-            # The unicode_error_policy determines whether this is lossy.
-            try:
-                encoding = getattr(stream, "encoding", self.encoding or "us-ascii")
-                msg_bin = msg.encode(encoding, self.unicode_error_policy)
-                msg = msg_bin.decode(encoding, self.unicode_error_policy)
-                stream.write(msg)
-            except UnicodeError:
-                # self._console_log(str(e))
-                raise
-
-        stream.flush()
-
-        # Only close the stream if we're not keeping it open (platform-aware)
-        if not self._actual_keep_log_stream_open:
-            self._close()
-
-    def _do_lock(self) -> None:
-        # Acquire the in-process threading RLock first.
-        # flock() is per-open-file-description and does NOT prevent two threads
-        # in the same process (sharing the same FD) from both "holding" the lock
-        # simultaneously.  The RLock here serialises concurrent threads.
-        # RLock (not Lock) lets the same thread re-enter _do_lock() via recursive
-        # logging without deadlocking; the is_locked guard still causes those
-        # recursive calls to return immediately.
-        self._thread_lock.acquire()
-
-        # Local flag: should the finally block below release the RLock?
-        # True for every early-exit path (recursive call, no stream_lock, error).
-        # False only when the flock is also acquired; in that case _do_unlock()
-        # owns the matching release so there is no shared mutable state involved.
-        release_in_finally = True
-        try:
-            # Detect fork: flock() locks are per-open-file-description, so a
-            # child process that inherits the parent's lock-file FD shares the
-            # same lock object.  Both the parent and all forked siblings appear
-            # to already hold the lock, meaning flock() never blocks them
-            # against each other.  Reopening the file gives this process its
-            # own independent description.
-            current_pid = os.getpid()
-            if current_pid != self._creation_pid:
-                self._console_log(
-                    f"Fork detected (handler created in PID {self._creation_pid}, "
-                    f"now running in PID {current_pid}). "
-                    "Reopening lock file for independent lock isolation.",
-                    stack=False,
-                )
-                if self.stream_lock and not self.stream_lock.closed:
-                    with suppress(Exception):
-                        self.stream_lock.close()
-                self.stream_lock = None
-                self.is_locked = False  # child does not inherit parent's lock state
-                self._creation_pid = current_pid
-
-            if self.is_locked:
-                # Recursive call from the same thread (e.g. formatter triggered
-                # a log message).  Return without re-acquiring; the finally
-                # block releases the thread lock we just acquired.
-                return
-
-            # Open the lock file if it's not already open
-            if self.stream_lock is None or self.stream_lock.closed:
-                self._open_lockfile()
-
-            if self.stream_lock:
-                for _i in range(self.maxLockAttempts):
-                    try:
-                        lock(self.stream_lock, LOCK_EX)
-                        self.is_locked = True
-                        # Success: _do_unlock() is now responsible for releasing
-                        # the thread lock; the finally block must not do so.
-                        release_in_finally = False
-                        # self._console_log("Acquired lock")
-                        break
-                    except Exception:
-                        time.sleep(0.001)  # Small delay to reduce CPU spinning
-                        continue
-                else:
-                    raise RuntimeError(
-                        f"Cannot acquire lock after {self.maxLockAttempts} attempts"
-                    )
-            else:
-                self._console_log("No self.stream_lock to lock", stack=True)
-        finally:
-            if release_in_finally:
-                # Recursive call, no stream_lock, or lock acquisition failed:
-                # release the thread lock we acquired at the top.
-                self._thread_lock.release()
-
-    def _do_unlock(self) -> None:
-        if self.stream_lock:
-            if self.is_locked:
-                try:
-                    unlock(self.stream_lock)
-                    # self._console_log("Released lock")
-                finally:
-                    self.is_locked = False
-                    if not self._actual_keep_lock_file_open:
-                        self.stream_lock.close()
-                        self.stream_lock = None
-                    # Balance the _thread_lock.acquire() from _do_lock().
-                    # _do_lock() set release_in_finally=False when it succeeded,
-                    # so the thread lock is still held here and needs releasing.
-                    self._thread_lock.release()
-        else:
-            self._console_log("No self.stream_lock to unlock", stack=True)
 
     def close(self) -> None:
         """Close log stream and stream_lock."""
-        # self._console_log("In close()", stack=True)
-        try:
-            # Always fully close files when the handler is closed
-            if self.stream and not self.stream.closed:
-                self.stream.close()
-                # noinspection PyTypeChecker
-                self.stream = None
-
-            # Also close the lock file if it's open
-            if self.stream_lock and not self.stream_lock.closed:
-                if self.is_locked:
-                    with suppress(Exception):
-                        unlock(self.stream_lock)
-                    self.is_locked = False
-                self.stream_lock.close()
-                self.stream_lock = None
-        finally:
-            super(ConcurrentRotatingFileHandler, self).close()
+        pass
 
     def doRollover(self) -> None:  # noqa: C901, PLR0912, PLR0915
         """
         Do a rollover, as described in __init__().
         """
-        # Always close the stream before rotation
-        if self.stream and not self.stream.closed:
-            # fsync paranoia for gzip + POSIX
-            if self.use_gzip and self.is_posix:
-                self.stream.flush()
-                try:
-                    os.fsync(self.stream.fileno())
-                except OSError as e:
-                    if self._debug:
-                        self._console_log(
-                            f"fsync before close failed in doRollover: {e}", stack=False
-                        )
-            self.stream.close()
-            # noinspection PyTypeChecker
-            self.stream = None
-
-        if self.backupCount <= 0:
-            # Don't keep any backups, just overwrite the existing backup file
-            # Locking doesn't much matter here; since we are overwriting it anyway
-            self.stream = self.do_open("w")
-            # Use adaptive flag here
-            if not self._actual_keep_log_stream_open:
-                self._close()
-            # The increment of num_rollovers is mostly for testing purposes. Here's the explanation:
-            # When backupCount <= 0, the handler truncates the file by reopening it in "w" mode, but it does
-            # not increment its internal self.num_rollovers counter before returning.
-            # Therefore, even though the file is effectively "rolling over" by truncation, the num_rollovers
-            # attribute of each handler instance remains 0. The worker_process in stresstest.py then adds
-            # these zeros to the SharedCounter, resulting in a total of 0 reported rollovers.
-            self.num_rollovers += 1
-            if self._debug:
-                self._console_log(
-                    f"Rotation completed by truncation (backupCount={self.backupCount})"
-                )
-                return
-            return
-
-        # Determine if we can rename the log file or not. Windows refuses to
-        # rename an open file, Unix is inode based, so it doesn't care.
-
-        # Attempt to rename logfile to tempname:
-        # There is a slight race-condition here, but it seems unavoidable
-        while True:
-            temp_file_name = f"{self.baseFilename}.rotate.{randbits(64):08}"
-            if not os.path.exists(temp_file_name):
-                break
-        try:
-            # Do a rename test to determine if we can successfully rename the log file
-            os.rename(self.baseFilename, temp_file_name)
-
-            if self.use_gzip:
-                self.do_gzip(temp_file_name)
-                # Apply chown/chmod to the temp .gz BEFORE it is renamed
-                # into ".1.gz". Once the public name appears, any chmod
-                # is racy (other-user processes can open the file in the
-                # window before chmod runs). Renaming preserves perms,
-                # so doing this on the temp name eliminates the window.
-                temp_gz = temp_file_name + ".gz"
-                if os.path.exists(temp_gz):
-                    self._do_chown_and_chmod(temp_gz)
-        except OSError as e:
-            self._console_log(f"rename failed.  File in use? e={e}", stack=True)
-            return
-
-        gzip_ext = ".gz" if self.use_gzip else ""
-
-        def do_rename(source_fn: str, dest_fn: str) -> None:
-            self._console_log(f"Rename {source_fn} -> {dest_fn + gzip_ext}")
-            if os.path.exists(dest_fn):
-                os.remove(dest_fn)
-            if os.path.exists(dest_fn + gzip_ext):
-                os.remove(dest_fn + gzip_ext)
-            source_gzip = source_fn + gzip_ext
-            if os.path.exists(source_gzip):
-                os.rename(source_gzip, dest_fn + gzip_ext)
-            elif os.path.exists(source_fn):
-                os.rename(source_fn, dest_fn)
-
-        # Q: Is there some way to protect this code from a KeyboardInterrupt?
-        # This isn't necessarily a data loss issue, but it certainly does
-        # break the rotation process during stress testing.
-
-        # There is currently no mechanism in place to handle the situation
-        # where one of these log files cannot be renamed. (Example, user
-        # opens "logfile.3" in notepad); we could test rename each file, but
-        # nobody's complained about this being an issue; so the additional
-        # code complexity isn't warranted.
-
-        do_renames = []
-        for i in range(1, self.backupCount):
-            sfn = self.rotation_filename(f"{self.baseFilename}.{i}")
-            dfn = self.rotation_filename(f"{self.baseFilename}.{i + 1}")
-            if os.path.exists(sfn + gzip_ext):
-                do_renames.append((sfn, dfn))
-            else:
-                # Break looking for more rollover files as soon as we can't find one
-                # at the expected name.
-                break
-
-        for sfn, dfn in reversed(do_renames):
-            do_rename(sfn, dfn)
-
-        dfn = self.rotation_filename(self.baseFilename + ".1")
-        do_rename(temp_file_name, dfn)
-
-        if self.use_gzip:
-            log_file_name = self.baseFilename + ".1.gz"
-            self._do_chown_and_chmod(log_file_name)
-
-        self.num_rollovers += 1
-        self._console_log("Rotation completed (on size)")
+        pass
 
     def shouldRollover(self, record: logging.LogRecord) -> bool:  # noqa: ARG002
         """
@@ -806,119 +388,11 @@ class ConcurrentRotatingFileHandler(BaseRotatingHandler):
         the file size under maxBytes we ignore the length of the current record.
         TODO: should we reconsider this and make it more exact?
         """
-        return self._shouldRollover()
+        pass
 
-    def _shouldRollover(self) -> bool:
-        if self.maxBytes <= 0:  # are we rolling over?
-            return False
 
-        # Check/reopen stale handle first if needed (POSIX + keep open)
-        if self._actual_keep_log_stream_open and self.is_posix:
-            self._check_stream()
-
-        # Now attempt to use the stream if it's available and we *intend* to keep it open
-        if self._actual_keep_log_stream_open and self.stream and not self.stream.closed:
-            try:
-                self.stream.flush()  # Vital to ensure the file pointer is at the end
-                self.stream.seek(0, 2)  # Seek to end
-                return self.stream.tell() >= self.maxBytes
-            except OSError as e:
-                # Handle error accessing the supposedly open stream
-                if self._debug:
-                    self._console_log(
-                        f"Error accessing open stream in _shouldRollover: {e}. Falling back.",
-                        stack=False,
-                    )
-                if self.stream and not self.stream.closed:
-                    with suppress(OSError):
-                        self.stream.close()
-                # noinspection PyTypeChecker
-                self.stream = (  # pyright: ignore[reportIncompatibleVariableOverride]
-                    None
-                )
-                # Fall through to the fallback logic
-
-        # Fallback logic: Try getsize first, then temporary open/seek/close
-        try:
-            # Try getting size without opening file first
-            size = os.path.getsize(self.baseFilename)
-            if size >= self.maxBytes:
-                return True
-        except OSError:
-            # Fallback to original method if getsize() fails
-            stream = None
-            try:
-                stream = self.do_open()
-                stream.seek(0, 2)  # Seek to end
-                return stream.tell() >= self.maxBytes
-            finally:
-                if stream:  # Always close this temporary stream
-                    stream.close()
-
-        return False
-
-    def do_gzip(self, input_filename: str) -> None:
-        if not gzip:
-            self._console_log("#no gzip available", stack=False)
-            return
-
-        # Check if we can still open files during shutdown
-        if _open is None:
-            self._console_log(  # type: ignore[unreachable]
-                "Cannot open files during Python shutdown, skipping gzip", stack=False
-            )
-            return
-
-        out_filename = input_filename + ".gz"
-        success = False
-        try:
-            # Honor the configured umask while creating the .gz file. Prior
-            # to this fix, do_gzip() silently ignored the umask parameter
-            # because gzip.open() ran outside any _alter_umask() context;
-            # the .gz file picked up the process default umask instead.
-            with self._alter_umask(), _open(
-                input_filename, "rb"
-            ) as input_fh, gzip.open(out_filename, "wb") as gzip_fh:
-                while True:
-                    data = input_fh.read(self.gzip_buffer)
-                    if not data:
-                        break
-                    gzip_fh.write(data)
-            success = True  # Mark success only if all writes complete
-        except Exception as e:
-            self._console_log(
-                f"Error during gzip of {input_filename} to {out_filename}: {e}. Rolled back if possible.",
-                stack=True,
-            )
-            # Attempt to remove potentially incomplete .gz file
-            if os.path.exists(out_filename):
-                try:
-                    os.remove(out_filename)
-                except Exception as e_rem:
-                    self._console_log(
-                        f"Could not remove incomplete/problematic gz file {out_filename}: {e_rem}",
-                        stack=False,
-                    )
-        finally:
-            if success:
-                try:
-                    os.remove(input_filename)  # Only remove original if gzip succeeded
-                    self._console_log(f"#gzipped: {out_filename}", stack=False)
-                except Exception as e_rem_orig:
-                    self._console_log(
-                        f"Failed to remove original file {input_filename} after successful gzip: {e_rem_orig}",
-                        stack=True,
-                    )
             # else: original input_filename is preserved if gzip failed
 
-    def _do_chown_and_chmod(self, filename: str) -> None:
-        if HAS_CHOWN and self._set_uid is not None and self._set_gid is not None:
-            os.chown(  # pyright: ignore[reportAttributeAccessIssue]
-                filename, self._set_uid, self._set_gid
-            )
-
-        if HAS_CHMOD and self.chmod is not None:
-            os.chmod(filename, self.chmod)
 
     def _atomic_create_with_perms(self, target_path: str) -> bool:
         """Pre-create *target_path* atomically with the configured ownership
@@ -948,41 +422,7 @@ class ConcurrentRotatingFileHandler(BaseRotatingHandler):
         open afterward; this helper only ensures the file has the right
         perms by the time anyone else can see it.
         """
-        # Skip the work entirely when no perm config applies. This keeps
-        # the syscall cost at zero for the vast majority of users who
-        # don't set chmod or owner.
-        if self.chmod is None and self._set_uid is None:
-            return False
-        # Skip if the file already exists. Once a file is on disk with
-        # the right perms (from a prior process or a prior call), there's
-        # nothing to fix and the link() below would just FileExistsError.
-        if os.path.exists(target_path):
-            return False
-
-        dir_name = os.path.dirname(target_path) or "."
-        fd, tmp_path = tempfile.mkstemp(dir=dir_name)
-        try:
-            os.close(fd)
-            self._do_chown_and_chmod(tmp_path)
-            try:
-                if os.name == "nt":
-                    # Hard links on Windows have surprising semantics on
-                    # some filesystems; rename is the portable choice.
-                    # os.rename() refuses to overwrite on Windows. The
-                    # tmp file is consumed by the rename, so the unlink
-                    # in the finally block will (harmlessly) raise
-                    # FileNotFoundError, which we suppress below.
-                    os.rename(tmp_path, target_path)
-                else:
-                    os.link(tmp_path, target_path)
-            except FileExistsError:
-                # Another process won the create race. That's fine; we
-                # leave their file alone and let the caller open it.
-                return False
-        finally:
-            with suppress(FileNotFoundError):
-                os.unlink(tmp_path)
-        return True
+        pass
 
 
 # noinspection PyProtectedMember
@@ -1065,73 +505,11 @@ class ConcurrentTimedRotatingFileHandler(TimedRotatingFileHandler):
         self.finalize_handler_configuration()
         self.initialize_rollover_time()
 
-    def __internal_close(self) -> None:
-        # Don't need or want to hold the main logfile handle open unless we're actively writing to it.
-        if self.stream:
-            if not self.stream.closed:
-                try:
-                    self.stream.flush()
-                except Exception as e_flush:  # Catch potential flush errors
-                    # Check if clh and its _debug attribute exist, common during initialization/teardown
-                    if (
-                        hasattr(self, "clh")
-                        and hasattr(self.clh, "_debug")
-                        and self.clh._debug
-                    ):
-                        self._console_log(
-                            f"Exception during self.stream flush in __internal_close: {e_flush}",
-                            stack=False,
-                        )
-                try:
-                    self.stream.close()
-                except Exception as e_close:
-                    if (
-                        hasattr(self, "clh")
-                        and hasattr(self.clh, "_debug")
-                        and self.clh._debug
-                    ):
-                        self._console_log(
-                            f"Exception during self.stream close in __internal_close: {e_close}",
-                            stack=False,
-                        )
-            self.stream = None
 
-    def _console_log(self, msg: str, stack: bool = False) -> None:
-        self.clh._console_log(msg, stack=stack)
 
     def _get_current_time(self) -> int:
         """Gets the current time as an integer timestamp, with validation and a recovery attempt."""
-        current_time = int(time.time())
-        if current_time < self.MIN_VALID_TIMESTAMP:
-            self._console_log(
-                f"CRITICAL: time.time() returned an unexpected low value: {current_time}. "
-                "Attempting recovery with datetime.datetime.now().",
-                stack=True,
-            )
-            # Recovery attempt
-            try:
-                if self.utc:
-                    current_time = int(
-                        datetime.datetime.now(datetime.timezone.utc).timestamp()
-                    )
-                else:
-                    current_time = int(
-                        datetime.datetime.now().timestamp()  # noqa: DTZ005
-                    )
-            except Exception as e_recovery:
-                self._console_log(
-                    f"Recovery attempt with datetime.now() failed: {e_recovery}",
-                )
-                # If recovery also fails, the check below will catch it.
-
-            if current_time < self.MIN_VALID_TIMESTAMP:  # Re-check after recovery
-                self._console_log(
-                    f"CRITICAL: System time still invalid ({current_time}) after recovery attempt. Raising error.",
-                )
-                raise RuntimeError(
-                    f"System time ({current_time}) is invalid and recovery failed."
-                )
-        return current_time
+        pass
 
     def emit(self, record: logging.LogRecord) -> None:
         """
@@ -1141,107 +519,12 @@ class ConcurrentTimedRotatingFileHandler(TimedRotatingFileHandler):
         This also does the formatting *before* locks are obtained, in case the format itself does
         logging calls from within. Rollover also occurs while the lock is held.
         """
-        try:
-            msg = self.format(record)
-            try:
-                self.clh._do_lock()
+        pass
 
-                # CRITICAL: Call the check method on the composed handler
-                self.clh._check_stream()
-
-                try:
-                    if self.shouldRollover(record):
-                        self.doRollover()
-                except Exception as e:
-                    self._console_log(
-                        "Unable to do rollover: {}\n{}".format(
-                            e, traceback.format_exc()
-                        )
-                    )
-                    # time.sleep(1000)
-
-                self.clh.do_write(msg)
-
-            finally:
-                self.clh._do_unlock()
-        except (KeyboardInterrupt, SystemExit):
-            raise
-        except Exception:
-            self.handleError(record)
-
-    def read_rollover_time(self) -> None:
-        # Lock must be held before calling this method
-        lock_file = self.clh.stream_lock
-        if not lock_file:
-            self._console_log(
-                "No lock file object (self.clh.stream_lock is None). Cannot read rollover time. Re-computing.",
-            )
-            current_time = self._get_current_time()
-            self.rolloverAt = self.computeRollover(current_time)
-            self._console_log(
-                f"No lock_file object, computed new rolloverAt: {self.rolloverAt}"
-            )
-            return
-
-        if not self.clh.is_locked:
-            self._console_log(
-                "Lock not held while trying to read rollover time. This is unsafe. Re-computing.",
-            )
-            # This situation implies a deeper issue if called without a lock.
-            current_time = self._get_current_time()
-            self.rolloverAt = self.computeRollover(current_time)
-            self._console_log(
-                f"Lock not held, computed new rolloverAt: {self.rolloverAt}"
-            )
-            return
-
-        raw_time_str = ""  # Initialize for logging in case of early OSError
-        try:
-            lock_file.seek(0)
-            raw_time_str = lock_file.read().strip()
-            if not raw_time_str:  # Empty file content
-                raise ValueError("Lock file content is empty.")
-
-            parsed_time = int(raw_time_str)
-            # Validate the parsed time against an absolute minimum
-            if parsed_time >= self.MIN_VALID_TIMESTAMP:
-                self.rolloverAt = parsed_time
-                # Can be verbose
-                # self._console_log(f"Read rollover time: {self.rolloverAt} from lock file.")
-            else:
-                # Parsed time is too old or invalid (e.g., 0 or negative)
-                self._console_log(
-                    f"Invalid or too old rollover time ({parsed_time}) found in lock file. Re-computing.",
-                )
-                current_time = self._get_current_time()  # Use validated time
-                self.rolloverAt = self.computeRollover(current_time)
-        except (OSError, ValueError) as e:
-            self._console_log(
-                f"Couldn't read or parse rollover time from lock file (content: '{raw_time_str}'): {e}. "
-                "Computing a new rollover time.",
-            )
-            current_time = self._get_current_time()  # Use validated time
-            self.rolloverAt = self.computeRollover(current_time)
 
     def write_rollover_time(self) -> None:
         """Write the next rollover time (current value of self.rolloverAt) to the lock file."""
-        # Callers (doRollover, initialize_rollover_time) are responsible for ensuring
-        # self.rolloverAt is valid before this method is called.
-
-        lock_file = self.clh.stream_lock
-        if not lock_file or not self.clh.is_locked:
-            self._console_log(
-                "No rollover time (lock) file to write to or lock not held. Cannot persist rolloverTime.",
-                stack=True,
-            )
-            return
-
-        lock_file.seek(0)
-        lock_file.write(str(self.rolloverAt))
-        lock_file.truncate()
-        lock_file.flush()
-        os.fsync(lock_file.fileno())
-        self._console_log(f"Wrote rollover time: {self.rolloverAt}")
+        pass
 
     def finalize_handler_configuration(self) -> None:
         """Hook method called during initialization, after parent class setup but
@@ -1261,60 +544,14 @@ class ConcurrentTimedRotatingFileHandler(TimedRotatingFileHandler):
     def initialize_rollover_time(self) -> None:
         """Run by the __init__ to read an existing rollover time from the lockfile,
         and if it can't do that, compute and write a new one."""
-        try:
-            self.clh._do_lock()
-            self.read_rollover_time()
-            self._console_log(
-                f"Initializing; current self.rolloverAt after read_rollover_time: {self.rolloverAt}"
-            )
-
-            current_time_for_init = self._get_current_time()
-
-            # If the rollover time is in the past, perform rollovers until we are caught up.
-            while self.rolloverAt <= current_time_for_init:
-                # The doRollover method will use the current (past) self.rolloverAt to name the rotated file,
-                # and then it will automatically compute and write the next rollover time.
-                self.doRollover()
-
-            # Always validate and ensure we have a future rolloverAt
-            if self.rolloverAt <= current_time_for_init:
-                self._console_log(
-                    f"Rollover time {self.rolloverAt} is in the past or current. Re-calculating to future."
-                )
-                new_rollover_at = self.computeRollover(current_time_for_init)
-                while new_rollover_at <= current_time_for_init:
-                    new_rollover_at += self.interval
-                self.rolloverAt = new_rollover_at
-
-            # Always write if valid (handles both new computation and empty file cases)
-            if self.rolloverAt >= self.MIN_VALID_TIMESTAMP:
-                self.write_rollover_time()
-                self._console_log(
-                    f"Initialized and wrote rollover time: {self.rolloverAt}"
-                )
-            else:
-                self._console_log(
-                    f"CRITICAL: rolloverAt ({self.rolloverAt}) is invalid. Not writing.",
-                    stack=True,
-                )
-        finally:
-            self.clh._do_unlock()
+        pass
 
     def shouldRollover(self, record: logging.LogRecord) -> bool:
         """
         Determine if the rollover should occur. This implementation uses the
         validated _get_current_time() for the time-based check.
         """
-        self.read_rollover_time()  # Syncs self.rolloverAt from shared state
-
-        # 1. Check for time-based rollover using our safe time function
-        t = self._get_current_time()
-        time_rollover_needed = t >= self.rolloverAt
-
-        # 2. Check for size-based rollover
-        size_rollover_needed = self.clh.shouldRollover(record)
-
-        return time_rollover_needed or size_rollover_needed
+        pass
 
     def doRollover(self) -> None:  # noqa: C901, PLR0912, PLR0915
         """
@@ -1326,132 +563,7 @@ class ConcurrentTimedRotatingFileHandler(TimedRotatingFileHandler):
 
         This code was adapted from the TimedRotatingFileHandler class from Python 3.11.
         """
-        # Make sure we close both our own stream and the ConcurrentHandler's stream
-        if self.stream:
-            self.stream.close()
-            self.stream = None
-
-        # Some of this code is duplicated in parent class, could be refactored out
-        if self.clh.stream:
-            # fsync paranoia for gzip + POSIX
-            if not self.clh.stream.closed:
-                try:
-                    self.clh.stream.flush()
-                    if self.clh.use_gzip and self.clh.is_posix:
-                        os.fsync(self.clh.stream.fileno())
-                except OSError as e_fsync:  # More specific for fsync
-                    if self.clh._debug:
-                        self.clh._console_log(
-                            f"Error during clh.stream flush/fsync in doRollover: {e_fsync}",
-                        )
-                except Exception as e_flush:  # Catch other potential flush errors
-                    if self.clh._debug:
-                        self.clh._console_log(
-                            f"Exception during clh.stream flush in doRollover: {e_flush}",
-                        )
-                try:
-                    self.clh.stream.close()
-                except Exception as e_close:  # Catch potential close errors
-                    if self.clh._debug:
-                        self.clh._console_log(
-                            f"Exception during clh.stream close in doRollover: {e_close}",
-                        )
-            self.clh.stream = None
-
-        self.__internal_close()
-
-        # get the time that this sequence started at and make it a TimeTuple
-        currentTime = self._get_current_time()  # Use validated current time
-
-        # Early validation of self.rolloverAt (which should have been sanitized by read_rollover_time)
-        if self.rolloverAt < self.MIN_VALID_TIMESTAMP:
-            self._console_log(
-                f"CRITICAL: At start of doRollover, self.rolloverAt ({self.rolloverAt}) is still invalid "
-                f"despite prior sanitization attempts. currentTime={currentTime}. Skipping this rollover.",
-                stack=True,
-            )
-            # Streams should already be closed by calls above.
-            return  # Skip this rollover attempt
-
-        dstNow = time.localtime(currentTime)[-1]
-        t = self.rolloverAt - self.interval
-        if self.utc:
-            timeTuple = time.gmtime(t)
-        else:
-            timeTuple = time.localtime(t)
-            dstThen = timeTuple[-1]
-            if dstNow != dstThen:
-                addend = 3600 if dstNow else -3600
-                timeTuple = time.localtime(t + addend)
-
-        if t < 0:  # Warn if the calculated period start is before epoch UTC
-            # Get the year from the potentially adjusted timeTuple for more accurate logging
-            year_for_log = time.strftime("%Y", timeTuple)
-            self._console_log(
-                f"Warning: Calculated timestamp 't' for filename is negative ({t}), "
-                f"derived from self.rolloverAt={self.rolloverAt} and self.interval={self.interval}. "
-                f"Resulting year for filename: {year_for_log}",
-                stack=False,
-            )
-
-        dfn = self.rotation_filename(
-            self.baseFilename + "." + time.strftime(self.suffix, timeTuple)
-        )
-
-        gzip_ext = ".gz" if self.clh.use_gzip else ""
-
-        if os.path.exists(dfn + gzip_ext):
-            base_dfn_for_counter = dfn
-            counter = 1
-            while True:
-                numbered_dfn_candidate = f"{base_dfn_for_counter}.{counter}"
-                if not os.path.exists(numbered_dfn_candidate + gzip_ext):
-                    dfn = numbered_dfn_candidate
-                    break
-                counter += 1
-
-        self.rotate(self.baseFilename, dfn)
-
-        if self.clh.use_gzip:
-            self.clh.do_gzip(dfn)
-
-        if self.backupCount > 0:
-            # File will already have gzip extension here if applicable
-            # Thanks to @moynihan
-            for file in self.getFilesToDelete():
-                os.remove(file)
-
-        newRolloverAt = self.computeRollover(currentTime)
-        while newRolloverAt <= currentTime:
-            newRolloverAt = newRolloverAt + self.interval
-        # If DST changes and midnight or weekly rollover, adjust for this.
-        if (self.when == "MIDNIGHT" or self.when.startswith("W")) and not self.utc:
-            dstAtRollover = time.localtime(newRolloverAt)[-1]
-            if dstNow != dstAtRollover:
-                if not dstNow:  # noqa: SIM108
-                    # DST kicks in before next rollover, so we need to deduct an hour
-                    addend = -3600
-                else:
-                    # DST bows out before next rollover, so we need to add an hour
-                    addend = 3600
-                newRolloverAt += addend
-
-        # Validate newRolloverAt before persisting
-        if newRolloverAt < self.MIN_VALID_TIMESTAMP:
-            self._console_log(
-                f"CRITICAL: Calculated newRolloverAt for next period ({newRolloverAt}) is invalid "
-                f"(based on currentTime={currentTime}). NOT updating lock file. "
-                f"Rotated file is {dfn}.",
-                stack=True,
-            )
-            # self.num_rollovers not incremented as full cycle isn't clean
-        else:
-            self.num_rollovers += 1
-            self.rolloverAt = newRolloverAt
-            self.write_rollover_time()  # Write the validated new rollover time
-            self._console_log(
-                f"Rotation completed. Next rollover at: {self.rolloverAt} ({dfn})"
-            )
+        pass
 
     def getFilesToDelete(self) -> List[str]:  # noqa: C901
         """
@@ -1465,71 +577,11 @@ class ConcurrentTimedRotatingFileHandler(TimedRotatingFileHandler):
         hourly), old files with different formats will be preserved and must be
         manually cleaned up.
         """
-        dirName, baseName = os.path.split(self.baseFilename)
-        fileNames = os.listdir(dirName)
-        file_data_for_sorting = []
-        gzip_ext = ".gz" if self.clh.use_gzip else ""
-
-        for fileName in fileNames:
-            # Huh... interesting. PyCharm detected a 20 line duplicate here
-            # with code in portalocker/__init__.py. That may suggest this is a common pattern.
-            if fileName == baseName or not fileName.startswith(baseName + "."):
-                continue
-
-            candidate_path = os.path.join(dirName, fileName)
-            time_part = ""
-            counter_part = 0
-            parse_name = fileName
-            if gzip_ext and parse_name.endswith(gzip_ext):
-                parse_name = parse_name[: -len(gzip_ext)]
-
-            parts = parse_name[len(baseName) + 1 :].split(".")
-
-            for i, part in enumerate(parts):
-                if self.extMatch.match(part):
-                    time_part = part
-                    if i + 1 < len(parts) and parts[i + 1].isdigit():
-                        counter_part = int(parts[i + 1])
-                    break
-
-            if not time_part:
-                continue
-
-            try:
-                time_tuple = time.strptime(time_part, self.suffix)
-                timestamp = time.mktime(time_tuple)
-                file_data_for_sorting.append((timestamp, counter_part, candidate_path))
-            except (ValueError, TypeError):
-                # If a file has a part that looks like a date but doesn't parse, it's invalid.
-                # Log it and SKIP it rather than guessing its age from mtime.
-                if self.clh._debug:
-                    self._console_log(
-                        f"Could not parse date from {fileName}. Skipping from cleanup."
-                    )
-                continue
-
-        if len(file_data_for_sorting) <= self.backupCount:
-            return []
-
-        file_data_for_sorting.sort()
-        num_to_delete = len(file_data_for_sorting) - self.backupCount
-        files_to_delete = [item[2] for item in file_data_for_sorting][:num_to_delete]
-
-        if self.clh._debug:
-            self._console_log(
-                f"Found {len(file_data_for_sorting)} valid log files, keeping {self.backupCount}, "
-                f"deleting {num_to_delete} files: {files_to_delete}"
-            )
-
-        return files_to_delete
+        pass
 
     def close(self) -> None:
         """Close all resources."""
-        # Make sure we properly close the CLH instance too
-        if hasattr(self, "clh") and self.clh:
-            with suppress(Exception):
-                self.clh.close()
-        super(ConcurrentTimedRotatingFileHandler, self).close()
+        pass
 
 
 # Publish these classes to the "logging.handlers" module, so they can be used
